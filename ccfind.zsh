@@ -232,6 +232,33 @@ function _ccfind_title() {
     | awk "$_CCFIND_TITLE_AWK"
 }
 
+# The directory a session resumes from. Claude Code files a transcript under a
+# project dir named after a cwd (every non-alphanumeric character flattened to
+# "-"), and `claude --resume` finds it only from a directory with that name. The
+# first "cwd" a transcript records is normally that directory. It is not when
+# the session changed directory (`/cd`, or the transcript moved after its
+# directory was renamed): the transcript now sits under the new name while its
+# early records still name the old directory, which may no longer exist. So the
+# rule is the first recorded cwd that flattens to the project dir's name, and
+# only when none does (a long path Claude Code shortened, say) the first cwd.
+#
+# Input: grep -o '"cwd":"…"' lines; -v d=<project dir name>. awk, for the same
+# reason as the title parser: the remote worker's POSIX fallback runs it too.
+# When the first line matches, awk exits there and grep stops on the closed
+# pipe, so the usual case reads no further than it did before.
+# Kept free of single quotes: the worker receives it ${(qq)}-quoted.
+typeset -g _CCFIND_CWD_AWK='
+{ v = substr($0, 8, length($0) - 8) }
+NR == 1 { first = v }
+{ e = v; gsub(/[^a-zA-Z0-9]/, "-", e); if (e == d) { print v; hit = 1; exit } }
+END { if (!hit && first != "") print first }'
+
+# _ccfind_cwd <transcript> — print the directory to resume it from (rule above),
+# or nothing when the transcript records no cwd.
+function _ccfind_cwd() {
+  grep -o '"cwd":"[^"]*"' -- "$1" 2>/dev/null | awk -v d="${1:h:t}" "$_CCFIND_CWD_AWK"
+}
+
 # Render the last few user/assistant messages of a transcript file for the
 # fzf preview pane. Defined at top level (not nested in ccfind) so the
 # preview subshell can source-and-call it cleanly.
@@ -1492,8 +1519,7 @@ function ccfind() {
     fi
     if [[ -z "$_rw" ]]; then
       _rf=("$_rc"/projects/*/"$resume_id".jsonl(N))
-      (( ${#_rf} )) && \
-        _rw="$(grep -m1 -o '"cwd":"[^"]*"' "${_rf[1]}" 2>/dev/null | head -1 | sed 's/.*"cwd":"//;s/"$//')"
+      (( ${#_rf} )) && _rw="$(_ccfind_cwd "${_rf[1]}")"
     fi
     _ccfind_resume_local "${_rw:-?}" "$resume_id" "$_rc"
     return $?
@@ -1537,7 +1563,7 @@ function ccfind() {
   fi
   if (( ${#remote_hosts} > 0 )); then
     local _rscript
-    _rscript="title_awk=${(qq)_CCFIND_TITLE_AWK}"$'\n'"$(cat <<'RSEOF'
+    _rscript="title_awk=${(qq)_CCFIND_TITLE_AWK}"$'\n'"cwd_awk=${(qq)_CCFIND_CWD_AWK}"$'\n'"$(cat <<'RSEOF'
 # ccfind remote worker — runs on each CCFIND_HOSTS host via `ssh <host> sh -s`.
 # args: $1=query (may be empty)  $2=max  $3=encoded cwd-scope prefix (may be
 #       empty)  $4=the -d path as typed (may be empty)  $5=1 for -x
@@ -1677,7 +1703,8 @@ printf '%s\n' "$files" | while IFS= read -r f; do
   [ -f "$f" ] && printf '%s\t%s\n' "$(ep "$f")" "$f"
 done | sort -t "$tab" -k1,1rn | head -n "$max" | while IFS="$tab" read -r e f; do
   id=$(basename "$f" .jsonl)
-  cwd=$(grep -m1 -o '"cwd":"[^"]*"' "$f" 2>/dev/null | head -1 | sed 's/.*"cwd":"//;s/"$//')
+  # $cwd_awk is prepended like $title_awk: the rule in _ccfind_cwd.
+  cwd=$(grep -o '"cwd":"[^"]*"' "$f" 2>/dev/null | awk -v d="$(basename "$(dirname "$f")")" "$cwd_awk")
   [ -n "$cwd" ] || cwd="?"
   snippet=""
   if [ -n "$q" ]; then
@@ -1723,7 +1750,7 @@ RSEOF
   _ccfind_extract() {
     _f="$1"
     _id="${_f:t:r}"
-    _cwd="$(grep -m1 -o '"cwd":"[^"]*"' "$_f" 2>/dev/null | head -1 | sed 's/.*"cwd":"//;s/"$//')"
+    _cwd="$(_ccfind_cwd "$_f")"
     _ts="$(_statfn "$_f")"
     _title="$(_ccfind_title "$_f")"
     if [[ -n "$query" ]]; then

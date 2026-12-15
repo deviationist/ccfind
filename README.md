@@ -77,7 +77,7 @@ directory, and the matching text with the search term picked out.
 | Key | Action |
 |---|---|
 | `↑` / `↓` | Move between hits |
-| `Enter` | `cd` to the session's recorded cwd (when different from `$PWD`) and run `claude --resume <id>` in the current shell — or, with `-t` / `CCFIND_TMUX=1`, open it in a tmux session ([Resuming in tmux](#resuming-in-tmux)). A session that is already running is never started twice ([Resuming a session that is already running](#resuming-a-session-that-is-already-running)) |
+| `Enter` | `cd` to the session's directory (when different from `$PWD`; see [A session that changed directory](#a-session-that-changed-directory)) and run `claude --resume <id>` in the current shell — or, with `-t` / `CCFIND_TMUX=1`, open it in a tmux session ([Resuming in tmux](#resuming-in-tmux)). A session that is already running is never started twice ([Resuming a session that is already running](#resuming-a-session-that-is-already-running)) |
 | `→` | Open the **preview pane** — last ~8 user + assistant messages of the highlighted session (text only; tool calls/results reduced to `[tool: <name>]` / `[tool result]`, thinking blocks omitted) |
 | `←` | Hide the preview pane again |
 | `Esc` | Cancel — no `cd`, no resume |
@@ -266,6 +266,16 @@ project directory after the session's cwd with every non-alphanumeric character
 flattened to `-`, so `~/code` and `~/code-scratch` both encode to
 `-Users-me-code…` and a subtree match can't tell a former `/` from a literal
 `-`. An exact name has no such ambiguity.
+
+## A session that changed directory
+
+A session that moved (`/cd`, or a directory renamed and its transcript moved
+with it) is filed under the new directory's project dir, but its early records
+still name the old directory, which may be gone. ccfind takes the session's
+directory from the project dir: the first recorded cwd whose flattened name
+matches it. Only when none matches does it fall back to the first recorded cwd.
+So the list shows, and Enter and `--resume` open, the directory `claude
+--resume` will actually find the session from.
 
 ## Case matching
 

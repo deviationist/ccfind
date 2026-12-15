@@ -54,6 +54,11 @@ ccfind [text...]                   literal, case-insensitive; newest-first
   default profile only, quiet; `-v` reports which path each host took. Both live in
   ONE connection — a capability probe would double the ssh cost. The remote call
   `unset`s inherited `CCFIND_*` so only the host's config applies.
+- **Session cwd** (`_ccfind_cwd`, `_CCFIND_CWD_AWK`, shared with the worker as
+  `$cwd_awk`): the first recorded `cwd` that flattens to the transcript's project
+  dir name, else the first `cwd`. A session that changed directory (`/cd`, a
+  renamed dir) keeps its old path in its early records; the project dir is where
+  `claude --resume` looks, so it decides.
 - **Dir scope:** a project dir is named after the session's cwd with every
   non-alphanumeric char flattened to `-` (`~/.zsh/x` → `-Users-me--zsh-x` — the dot
   counts, not just the slash). `-d` matches that name *and* `name-*`, i.e. the
