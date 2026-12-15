@@ -1914,6 +1914,54 @@ STALE
   assert_equal "$output" "/remote/proj/RID123.jsonl '' 1700000000"
 }
 
+# --- a session that changed directory -----------------------------------------
+# Claude Code files the transcript under the directory it moved to, but the
+# early records still name the one it started in, which may be gone. The
+# project dir's name decides which recorded cwd is the session's.
+
+@test "moved session: the list shows the directory it moved to" {
+  mk_moved_session "$FIXHOME/.claude" "/proj/old" "/proj/new" M1 "termx"
+  run_ccfind -N termx
+  assert_equal "$status" 0
+  assert_contains "$output" "/proj/new"
+  refute_contains "$output" "/proj/old"
+  refute_contains "$output" "/proj/new/sub"
+}
+
+@test "moved session: --resume runs claude in the new directory" {
+  install_claude_stub
+  _stub_path_add "$BATS_TEST_TMPDIR/bin"
+  local new; new="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/new"
+  mkdir -p "$new"
+  mk_moved_session "$FIXHOME/.claude" "$BATS_TEST_TMPDIR/old-gone" "$new" M1 "termx"
+  run_ccfind --resume M1
+  assert_equal "$status" 0
+  refute_contains "$output" "no longer exists"
+  assert_contains "$output" "CLAUDE argv=[--resume M1]"
+  assert_contains "$output" "pwd=[$new]"
+}
+
+@test "moved session: a host without ccfind reports the new directory too" {
+  install_ssh_stub_bare_host
+  mk_moved_session "$REMOTE_HOME/.claude" "/srv/old" "/srv/new" R1 "remote deploy"
+  run_ccfind -R -H nas --json deploy
+  assert_equal "$status" 0
+  run python3 -c 'import json,sys; print(json.load(sys.stdin)["results"][0]["cwd"])' <<<"$output"
+  assert_equal "$output" "/srv/new"
+}
+
+@test "moved session: no recorded cwd matches the project dir, so the first one stays" {
+  # A project dir whose name no recorded cwd flattens to (Claude Code shortens
+  # very long ones): the old rule, the first recorded cwd.
+  mkdir -p "$FIXHOME/.claude/projects/-elsewhere"
+  printf '{"cwd":"/proj/first","text":"termx"}\n{"cwd":"/proj/second","text":"more"}\n' \
+    > "$FIXHOME/.claude/projects/-elsewhere/F1.jsonl"
+  run_ccfind -N termx
+  assert_equal "$status" 0
+  assert_contains "$output" "/proj/first"
+  refute_contains "$output" "/proj/second"
+}
+
 # --- tmux: resume inside a tmux session ---------------------------------------
 # -t / CCFIND_TMUX=1 wrap the resume in `tmux new-session -A`, named after the
 # hit, so Enter on the same hit while its claude still runs reattaches instead

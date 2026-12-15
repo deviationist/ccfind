@@ -101,6 +101,18 @@ mk_session() {
   esac
 }
 
+# mk_moved_session <root> <old cwd> <new cwd> <id> <text> — a session that
+# changed directory (`/cd`, or a renamed directory): filed under the NEW cwd's
+# project dir, its first record still names the OLD cwd. <text> is only in the
+# later record, so a search for it never shows the old path as its snippet.
+mk_moved_session() {
+  local root="$1" old="$2" new="$3" id="$4" text="$5"
+  local enc="${new//[^a-zA-Z0-9]/-}"
+  mkdir -p "$root/projects/$enc"
+  printf '{"cwd":"%s","text":"before the move"}\n{"cwd":"%s/sub","text":"in a subdir"}\n{"cwd":"%s","text":"%s"}\n' \
+    "$old" "$new" "$new" "$text" > "$root/projects/$enc/$id.jsonl"
+}
+
 # title_session <root> <cwd> <id> <kind> <title> — append a title record to a
 # fixture session, in the shape Claude Code writes it: <kind> is `ai` (the
 # generated title, {"type":"ai-title","aiTitle":…}), `custom` (/rename,
